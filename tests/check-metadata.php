@@ -10,7 +10,8 @@ if ( ! preg_match( '/^ \* Version: (\S+)$/m', $main, $header )
 $version = $header[1];
 define( 'ContentTrees\VERSION', $version );
 foreach ( array( 'archive', 'pages', 'categories', 'tags' ) as $provider ) {
-	$block = json_decode( file_get_contents( $root . '/' . $provider . '/block.json' ), true, 512, JSON_THROW_ON_ERROR );
+	$directory = 'tags' === $provider ? 'tag' : $provider;
+	$block = json_decode( file_get_contents( $root . '/' . $directory . '/block.json' ), true, 512, JSON_THROW_ON_ERROR );
 	if ( $version !== $block['version'] ) {
 		throw new RuntimeException( 'Block version differs for ' . $provider );
 	}

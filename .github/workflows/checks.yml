@@ -34,6 +34,7 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: composer check:encoding
       - run: composer check:metadata
+      - run: composer check:release
       - run: composer check:bootstrap
       - run: composer lint
       - run: composer phpcs

@@ -18,6 +18,7 @@
     "scripts": {
         "check:encoding": "@php tests/check-encoding.php",
         "check:metadata": "@php tests/check-metadata.php",
+        "check:release": "@php tests/check-release.php",
         "check:bootstrap": "@php tests/check-test-bootstrap.php",
         "lint": "@php tests/lint.php",
         "phpcs": "@php vendor/bin/phpcs --runtime-set ignore_warnings_on_exit 1",
