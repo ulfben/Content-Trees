@@ -84,10 +84,32 @@
 						let failed = false;
 						let completion = messages.loaded;
 						try {
-							const response = await fetch(url(branch), {
+							const endpoint = url(branch);
+							const nonce = window.ContentTreesRestNonce;
+							const authenticated =
+								nonce && endpoint.origin === window.location.origin;
+							const anonymous = {
 								signal: controller.signal,
 								credentials: 'omit',
-							});
+							};
+							let response = await fetch(
+								endpoint,
+								authenticated
+									? {
+											signal: controller.signal,
+											credentials: 'same-origin',
+											mode: 'same-origin',
+											headers: { 'X-WP-Nonce': nonce },
+										}
+									: anonymous,
+							);
+							if (
+								authenticated &&
+								response.status === 403 &&
+								(await response.json())?.code === 'rest_cookie_invalid_nonce'
+							) {
+								response = await fetch(endpoint, anonymous);
+							}
 							if (!response.ok) throw new Error('Request failed');
 							const content = posts.content(await response.json(), currentId);
 							list.replaceChildren(content.fragment);

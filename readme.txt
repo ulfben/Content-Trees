@@ -2,9 +2,9 @@
 Contributors: ulfben
 Tags: archives, pages, navigation, widget, block
 Requires at least: 6.3
-Tested up to: 7.1
+Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 0.10.0
+Stable tag: 0.11.0
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -65,6 +65,10 @@ Category totals count each post once, including posts in visible child categorie
 4. Open a tag to see the posts associated with it.
 
 == Changelog ==
+
+= 0.11.0 =
+
+* Fix loading archive, category and tag posts for logged-in visitors on sites that require login for REST API access.
 
 = 0.10.0 =
 

@@ -8,7 +8,7 @@
   "pages/class-pages-widget.php",
   "taxonomy/class-taxonomy-widget.php",
   "categories/class-categories-widget.php",
-  "tags/class-tags-widget.php",
+  "tag/class-tags-widget.php",
   "archive/archive.js",
   "shared/post-loader.js",
   "shared/archive.css",
@@ -27,5 +27,5 @@
   "taxonomy/taxonomy-editor.js",
   "taxonomy/taxonomy.js",
   "categories/block.json",
-  "tags/block.json"
+  "tag/block.json"
 ]

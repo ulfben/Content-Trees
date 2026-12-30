@@ -13,7 +13,7 @@
     <file>pages/class-pages-widget.php</file>
     <file>taxonomy/class-taxonomy-widget.php</file>
     <file>categories/class-categories-widget.php</file>
-    <file>tags/class-tags-widget.php</file>
+    <file>tag/class-tags-widget.php</file>
     <file>archive/editor.asset.php</file>
     <file>pages/editor.asset.php</file>
     <rule ref="WordPress"/>

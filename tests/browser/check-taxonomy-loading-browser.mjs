@@ -19,15 +19,21 @@ const scripts = [
 	'taxonomy/taxonomy.js',
 ].map((file) => fs.readFileSync('' + file, 'utf8'));
 const errors = [];
-async function setup(mode, pretty = false) {
+async function setup(mode, pretty = false, nonce = false) {
 	const page = await browser.newPage();
 	page.on('pageerror', (error) => errors.push(error.message));
+	await page.route('http://fixture.invalid/test', (route) =>
+		route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }),
+	);
+	await page.goto('http://fixture.invalid/test');
 	await page.setContent(
 		'<style>' + fs.readFileSync('shared/archive.css', 'utf8') + '</style>' + markup,
 	);
 	await page.evaluate(
-		({ responses, mode, ids, pretty }) => {
+		({ responses, mode, ids, pretty, nonce }) => {
+			if (nonce) window.ContentTreesRestNonce = 'test-nonce';
 			window.requests = [];
+			window.loadTimers = 0;
 			window.active = 0;
 			window.maxActive = 0;
 			const attempts = {};
@@ -46,9 +52,14 @@ async function setup(mode, pretty = false) {
 				'<details class="ctrees-month" data-month="2020-01"><summary>January</summary></details>',
 			);
 			const originalTimer = window.setTimeout;
-			if (mode === 'timeout')
-				window.setTimeout = (callback, delay, ...args) =>
-					originalTimer(callback, delay === 15000 ? 50 : delay, ...args);
+			window.setTimeout = (callback, delay, ...args) => {
+				if (delay === 15000) window.loadTimers++;
+				return originalTimer(
+					callback,
+					mode === 'timeout' && delay === 15000 ? 50 : delay,
+					...args,
+				);
+			};
 			window.fetch = (url, options) =>
 				new Promise((resolve, reject) => {
 					const address = new URL(url);
@@ -56,7 +67,11 @@ async function setup(mode, pretty = false) {
 					const match = route.match(/\/terms\/(category|post_tag)\/(\d+)\/posts/);
 					const key = match ? match[1] + '/' + match[2] : 'archive';
 					attempts[key] = (attempts[key] || 0) + 1;
-					window.requests.push({ url: String(url), credentials: options.credentials });
+					window.requests.push({
+						url: String(url),
+						credentials: options.credentials,
+						nonce: options.headers?.['X-WP-Nonce'] ?? null,
+					});
 					window.active++;
 					window.maxActive = Math.max(window.maxActive, window.active);
 					let done = false;
@@ -74,6 +89,26 @@ async function setup(mode, pretty = false) {
 					originalTimer(
 						() =>
 							finish(() => {
+								if (mode.startsWith('invalid-nonce') && attempts[key] === 1) {
+									resolve({
+										ok: false,
+										status: 403,
+										json: async () => ({ code: 'rest_cookie_invalid_nonce' }),
+									});
+									return;
+								}
+								if (
+									['unauthorized', 'forbidden', 'invalid-nonce-refused'].includes(
+										mode,
+									)
+								) {
+									resolve({
+										ok: false,
+										status: mode === 'forbidden' ? 403 : 401,
+										json: async () => ({ code: 'rest_login_required' }),
+									});
+									return;
+								}
 								let result = structuredClone(
 									responses[key] || {
 										items: [
@@ -99,7 +134,7 @@ async function setup(mode, pretty = false) {
 					);
 				});
 		},
-		{ responses, mode, ids, pretty },
+		{ responses, mode, ids, pretty, nonce },
 	);
 	for (const script of scripts) await page.addScriptTag({ content: script });
 	assert.equal(
@@ -163,7 +198,7 @@ try {
 		'Archive and taxonomy loads share one three-request queue.',
 	);
 	const requested = await page.evaluate(() => window.requests);
-	assert(requested.every((request) => request.credentials === 'omit'));
+	assert(requested.every((request) => request.credentials === 'omit' && request.nonce === null));
 	const firstUrl = new URL(requested[0].url);
 	assert.equal(firstUrl.searchParams.get('sort_by'), 'modified');
 	assert.equal(firstUrl.searchParams.get('order'), 'ASC');
@@ -220,6 +255,56 @@ try {
 		);
 		await check.close();
 	}
+	for (const { mode, sameOrigin, credentials, failed, loggedIn = true } of [
+		{ mode: 'normal', sameOrigin: true, credentials: ['omit'], loggedIn: false },
+		{ mode: 'normal', sameOrigin: true, credentials: ['same-origin'] },
+		{ mode: 'normal', sameOrigin: false, credentials: ['omit'] },
+		{ mode: 'invalid-nonce', sameOrigin: true, credentials: ['same-origin', 'omit'] },
+		{
+			mode: 'invalid-nonce-refused',
+			sameOrigin: true,
+			credentials: ['same-origin', 'omit'],
+			failed: true,
+		},
+		{ mode: 'unauthorized', sameOrigin: true, credentials: ['same-origin'], failed: true },
+		{ mode: 'forbidden', sameOrigin: true, credentials: ['same-origin'], failed: true },
+	]) {
+		const check = await setup(mode, sameOrigin, loggedIn);
+		const branch = check
+			.locator(`.ctrees-taxonomy-tree details[data-term-id="${ids.a}"]`)
+			.first();
+		await branch.locator(':scope > summary > .ctrees-toggle').click();
+		if (failed) {
+			await branch.locator(':scope > .ctrees-retry').waitFor({ state: 'visible' });
+			assert.equal(await branch.locator(':scope > .ctrees-posts a').count(), 0);
+			const error = await branch.evaluate(
+				(node) =>
+					JSON.parse(node.closest('.ctrees-taxonomy-tree').dataset.taxonomyMessages)
+						.error,
+			);
+			assert.equal(await branch.locator(':scope > .ctrees-status').textContent(), error);
+		} else {
+			await branch.locator(':scope[data-loaded="1"]').waitFor();
+			assert((await branch.locator(':scope > .ctrees-posts a').count()) > 0);
+		}
+		const requests = await check.evaluate(() => window.requests);
+		assert.deepEqual(
+			requests.map((request) => request.credentials),
+			credentials,
+			mode,
+		);
+		assert.deepEqual(
+			requests.map((request) => request.nonce),
+			credentials.map((value) => (value === 'same-origin' ? 'test-nonce' : null)),
+			mode,
+		);
+		assert.equal(
+			await check.evaluate(() => window.loadTimers),
+			1,
+			'A branch load, including its fallback, uses one timeout.',
+		);
+		await check.close();
+	}
 	const nojs = await browser.newContext({ javaScriptEnabled: false });
 	const fallback = await nojs.newPage();
 	await fallback.setContent(
@@ -234,7 +319,7 @@ try {
 	await nojs.close();
 	assert.deepEqual(errors, []);
 	console.log(
-		'PASS: lazy lists, global Archive/taxonomy concurrency, safe text/URLs, retry/focus/timeout, current highlights, cached reopen, sorting/exclusions, Close All cancellation, empty/plain/pretty routes and no-JavaScript term links.',
+		'PASS: lazy lists, global Archive/taxonomy concurrency, safe text/URLs, retry/focus/timeout, current highlights, cached reopen, sorting/exclusions, Close All cancellation, empty/plain/pretty routes, no-JavaScript term links and REST cookie/nonce authentication with anonymous fallback.',
 	);
 } finally {
 	await browser.close();

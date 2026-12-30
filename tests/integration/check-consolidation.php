@@ -45,6 +45,8 @@ $old_registered_widgets = $GLOBALS['wp_registered_widgets'];
 $handles = array( 'content-trees', 'content-trees-pages', 'content-trees-taxonomy' );
 $old_scripts = wp_scripts()->queue;
 $old_styles = wp_styles()->queue;
+$old_user = get_current_user_id();
+$script_registry = wp_scripts();
 try {
 	update_option( 'sidebars_widgets', array( 'wp_inactive_widgets' => array(), 'array_version' => 3 ) );
 	unset( $GLOBALS['_wp_sidebars_widgets'] );
@@ -68,6 +70,36 @@ try {
 	unset( $GLOBALS['_wp_sidebars_widgets'] );
 	ContentTrees\enqueue_detected_trees();
 	consolidation_check( wp_script_is( 'content-trees-taxonomy', 'enqueued' ) && ! wp_script_is( 'content-trees-pages', 'enqueued' ), 'Only active block widgets contribute frontend assets.' );
+
+	$shortcodes = '[content_trees_archive] [content_trees_categories] [content_trees_tags]';
+	foreach ( array( 0, 1 ) as $user ) {
+		foreach ( array( true, false ) as $early ) {
+			// Simulate a fresh frontend request with the corresponding current user at init.
+			wp_set_current_user( $user );
+			$GLOBALS['wp_scripts'] = clone $script_registry;
+			wp_scripts()->queue = array();
+			wp_deregister_script( 'content-trees-tree' );
+			ContentTrees\register_assets();
+			$GLOBALS['wp_query']->posts = array( new WP_Post( (object) array( 'ID' => 0, 'post_content' => $shortcodes ) ) );
+			if ( $early ) {
+				ContentTrees\enqueue_detected_trees();
+			}
+			do_shortcode( $shortcodes );
+			consolidation_check( wp_script_is( 'content-trees', 'enqueued' ) && wp_script_is( 'content-trees-taxonomy', 'enqueued' ), 'All providers enqueue their frontend scripts.' );
+			ob_start();
+			wp_scripts()->do_items( false, 1 );
+			$output = ob_get_clean();
+			$tree_script = strpos( $output, '/shared/tree.js?' );
+			consolidation_check( false !== $tree_script, 'The shared tree script is printed.' );
+			$nonce = 'window.ContentTreesRestNonce = ' . wp_json_encode( wp_create_nonce( 'wp_rest' ) ) . ';';
+			$expected = $user ? 1 : 0;
+			consolidation_check( $expected === substr_count( $output, 'window.ContentTreesRestNonce' ), 'A REST nonce is printed once for logged-in users only.' );
+			if ( $user ) {
+				$position = strpos( $output, $nonce );
+				consolidation_check( false !== $position && $position < $tree_script, 'The current REST nonce precedes the shared tree script.' );
+			}
+		}
+	}
 } finally {
 	if ( false === $old_widgets ) {
 		delete_option( 'widget_block' );
@@ -78,6 +110,8 @@ try {
 	$GLOBALS['_wp_sidebars_widgets'] = $old_sidebar_cache;
 	$GLOBALS['wp_registered_widgets'] = $old_registered_widgets;
 	$GLOBALS['wp_query'] = $old_query;
+	wp_set_current_user( $old_user );
+	$GLOBALS['wp_scripts'] = $script_registry;
 	wp_scripts()->queue = $old_scripts;
 	wp_styles()->queue = $old_styles;
 }

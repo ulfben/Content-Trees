@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Content Trees
  * Description: Collapsible navigation for your archives, pages, categories and tags.
- * Version: 0.10.0
+ * Version: 0.11.0
  * Requires at least: 6.3
  * Requires PHP: 7.4
  * License: GPL-2.0-or-later
@@ -15,7 +15,7 @@ namespace ContentTrees;
 
 defined( 'ABSPATH' ) || exit;
 
-const VERSION = '0.10.0';
+const VERSION = '0.11.0';
 
 require_once __DIR__ . '/shared/tree.php';
 
@@ -26,6 +26,9 @@ function register_assets() {
 	wp_register_style( 'content-trees', plugins_url( 'shared/archive.css', __FILE__ ), array(), VERSION );
 	wp_register_script( 'content-trees-post-loader', plugins_url( 'shared/post-loader.js', __FILE__ ), array(), VERSION, true );
 	wp_register_script( 'content-trees-tree', plugins_url( 'shared/tree.js', __FILE__ ), array( 'content-trees-post-loader' ), VERSION, true );
+	if ( ! is_admin() && is_user_logged_in() ) {
+		wp_add_inline_script( 'content-trees-tree', 'window.ContentTreesRestNonce = ' . wp_json_encode( wp_create_nonce( 'wp_rest' ) ) . ';', 'before' );
+	}
 	wp_register_script(
 		'content-trees-editor-selector',
 		plugins_url( 'shared/editor-selector.js', __FILE__ ),

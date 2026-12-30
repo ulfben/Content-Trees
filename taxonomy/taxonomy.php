@@ -1018,8 +1018,10 @@ function register_taxonomy_tree( $taxonomy, $name, $widget ) {
 	add_action(
 		'init',
 		static function () use ( $taxonomy, $name ) {
+			// WordPress.org rejects a tags/ directory nested inside a release tag.
+			$directory = 'tags' === $name ? 'tag' : $name;
 			register_block_type(
-				dirname( __DIR__ ) . '/' . $name,
+				dirname( __DIR__ ) . '/' . $directory,
 				array(
 					'render_callback' => static function ( $attributes ) use ( $taxonomy ) {
 							return render_taxonomy( $taxonomy, taxonomy_block_options( $taxonomy, $attributes ) );
